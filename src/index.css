@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+:root {
+  /* Extracted directly from the official Vitaminal logo (#542C39) & dining interior */
+  --brand-primary: #542C39;
+  --brand-primary-dark: #381A24;
+  --brand-accent: #B45E38;
+  --brand-accent-hover: #964A29;
+  --brand-highlight: #D98A2B;
+  --brand-tint-primary: #F7F1F3;
+  --brand-tint-accent: #FBF4EE;
+  --brand-on-primary: #FFFFFF;
+  --brand-on-accent: #FFFFFF;
+}
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-padding-top: 5rem;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

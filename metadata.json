@@ -1,0 +1,6 @@
+{
+  "name": "Vitaminal — Café, Pastelaria & Restaurante",
+  "description": "Restaurante Vitaminal (Café Vitamina L) no Lubango, Huíla. Pequenos-almoços, pastelaria fresca, pratos principais, sumos naturais e reservas pelo WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
