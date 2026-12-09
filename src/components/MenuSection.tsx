@@ -24,7 +24,7 @@ export function MenuSection() {
   return (
     <section
       id="menu"
-      className="border-b border-[#542C39]/12 bg-[#FDFBF9] py-16 sm:py-24"
+      className="scroll-mt-20 border-b border-[#542C39]/12 bg-[#FDFBF9] py-16 sm:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -124,6 +124,7 @@ export function MenuSection() {
                       {resolvedImage ? (
                         <SafeImage
                           src={resolvedImage}
+                          fallbackSrc={item.image}
                           alt={item.imageAlt || item.name}
                           fallbackLabel={item.name}
                           className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.04]"

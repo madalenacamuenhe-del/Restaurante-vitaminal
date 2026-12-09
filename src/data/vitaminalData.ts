@@ -29,7 +29,8 @@ export interface GalleryPhoto {
 
 export const OFFICIAL_ASSETS = {
   logo: '/assets/vitaminal-logo.png',
-  tourVideo:
+  tourVideo: '/assets/vitaminal-tour.mp4',
+  tourVideoFallback:
     '/assets/aistudio/VidSaver.App_AQNQHdfMP6-l8OnymL6dlRDTPizqTas2SrSooqjKDY9qo29oBPEKZa8UdkTyepEBkBQqUQFE5VJ3It7A14kaHlUtkazoNq9Kyd0uWfQ_0949f008.mp4',
   videoPoster: '/assets/video-frames/prato-leitao-destaque.jpg',
   signFrame: '/assets/video-frames/letreiro-vitaminal.jpg',

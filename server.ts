@@ -19,6 +19,7 @@ const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 const AUTH_FILE = path.resolve(DATA_DIR, 'manager-auth.json');
 const PHOTOS_FILE = path.resolve(DATA_DIR, 'photos.json');
 const THEME_FILE = path.resolve(DATA_DIR, 'theme.json');
+const RESERVATIONS_FILE = path.resolve(DATA_DIR, 'reservations.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -160,6 +161,49 @@ function writeBrandTheme(theme: StoredBrandTheme): void {
   const tempPath = `${THEME_FILE}.${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(theme, null, 2), 'utf8');
   fs.renameSync(tempPath, THEME_FILE);
+}
+
+interface StoredReservation {
+  id: string;
+  code: string;
+  guestName: string;
+  phone: string;
+  guests: string;
+  date: string;
+  time: string;
+  area: string;
+  notes: string;
+  createdAt: string;
+}
+
+const reservationAttempts = new Map<string, LoginAttemptRecord>();
+
+function isReservationRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = reservationAttempts.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    reservationAttempts.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 12;
+}
+
+function readReservations(): StoredReservation[] {
+  try {
+    if (!fs.existsSync(RESERVATIONS_FILE)) return [];
+    const raw = fs.readFileSync(RESERVATIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as StoredReservation[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeReservations(list: StoredReservation[]): void {
+  const tempPath = `${RESERVATIONS_FILE}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(tempPath, JSON.stringify(list, null, 2), 'utf8');
+  fs.renameSync(tempPath, RESERVATIONS_FILE);
 }
 
 function safeUnlinkUpload(relativeUrl: string | undefined): void {
@@ -540,6 +584,73 @@ async function createServer(): Promise<void> {
       fs.unlinkSync(THEME_FILE);
     }
     res.json({ theme: null });
+  });
+
+  // Create a table reservation
+  app.post('/api/reservations', (req, res) => {
+    const clientIp = req.ip || 'unknown';
+    if (isReservationRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Muitos pedidos seguidos. Aguarde alguns minutos ou ligue diretamente.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const guestName = typeof body?.guestName === 'string' ? body.guestName.trim() : '';
+    const phone = typeof body?.phone === 'string' ? body.phone.trim() : '';
+    const guests = typeof body?.guests === 'string' ? body.guests.trim() : '';
+    const date = typeof body?.date === 'string' ? body.date.trim() : '';
+    const time = typeof body?.time === 'string' ? body.time.trim() : '';
+    const area = typeof body?.area === 'string' ? body.area.trim() : 'Sem preferência';
+    const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 300) : '';
+
+    if (guestName.length < 2 || guestName.length > 100) {
+      res.status(400).json({ error: 'Indique o seu nome completo.' });
+      return;
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+      res.status(400).json({ error: 'Indique um número de telefone ou WhatsApp válido.' });
+      return;
+    }
+    if (!guests || guests.length > 40) {
+      res.status(400).json({ error: 'Selecione o número de pessoas.' });
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      res.status(400).json({ error: 'Selecione uma data válida para a reserva.' });
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(time) || time < '07:30' || time > '22:30') {
+      res.status(400).json({ error: 'Escolha um horário entre as 07:30 e as 22:30.' });
+      return;
+    }
+
+    const code = `VIT-${crypto.randomInt(1000, 9999)}`;
+    const record: StoredReservation = {
+      id: crypto.randomUUID(),
+      code,
+      guestName,
+      phone,
+      guests,
+      date,
+      time,
+      area: area || 'Sem preferência',
+      notes,
+      createdAt: new Date().toISOString(),
+    };
+
+    const existing = readReservations();
+    const updated = [record, ...existing].slice(0, 200);
+    writeReservations(updated);
+
+    res.status(201).json({ reservation: record });
+  });
+
+  // List reservations (Manager only)
+  app.get('/api/reservations', requireManagerAuth, (_req, res) => {
+    res.json({ reservations: readReservations() });
   });
 
   if (IS_PRODUCTION) {

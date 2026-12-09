@@ -18,6 +18,19 @@ interface ManagerStatus {
   envManaged: boolean;
 }
 
+export interface ServerReservationItem {
+  id: string;
+  code: string;
+  guestName: string;
+  phone: string;
+  guests: string;
+  date: string;
+  time: string;
+  area: string;
+  notes: string;
+  createdAt: string;
+}
+
 interface ManagerContextValue {
   photosMap: Record<string, string>;
   brandTheme: BrandTheme;
@@ -28,6 +41,7 @@ interface ManagerContextValue {
   panelOpen: boolean;
   uploadingSlot: string | null;
   lastError: string | null;
+  serverReservations: ServerReservationItem[];
   setAuthModalOpen: (open: boolean) => void;
   setPanelOpen: (open: boolean) => void;
   clearError: () => void;
@@ -42,6 +56,7 @@ interface ManagerContextValue {
   updateBrandTheme: (theme: BrandTheme) => Promise<void>;
   extractColorsFromCurrentLogo: () => Promise<void>;
   resetBrandTheme: () => Promise<void>;
+  refreshServerReservations: () => Promise<void>;
 }
 
 const ManagerContext = createContext<ManagerContextValue | null>(null);
@@ -97,6 +112,18 @@ async function fileToOptimizedDataUrl(file: File): Promise<string> {
   return canvas.toDataURL(outputType, 0.88);
 }
 
+async function safeReadJson<T>(res: Response): Promise<T | null> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return null;
+  }
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function ManagerProvider({ children }: { children: ReactNode }) {
   const [photosMap, setPhotosMap] = useState<Record<string, string>>({});
   const [brandTheme, setBrandTheme] = useState<BrandTheme>(DEFAULT_BRAND_THEME);
@@ -107,6 +134,9 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [serverReservations, setServerReservations] = useState<
+    ServerReservationItem[]
+  >([]);
 
   const fetchInitialState = useCallback(async () => {
     try {
@@ -116,22 +146,24 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
         fetch('/api/theme'),
       ]);
       if (photosRes.ok) {
-        const data = (await photosRes.json()) as { photos?: Record<string, string> };
-        if (data.photos) setPhotosMap(data.photos);
+        const data = await safeReadJson<{ photos?: Record<string, string> }>(photosRes);
+        if (data?.photos) setPhotosMap(data.photos);
       }
       if (statusRes.ok) {
-        const statusData = (await statusRes.json()) as ManagerStatus;
-        setStatus(statusData);
+        const statusData = await safeReadJson<ManagerStatus>(statusRes);
+        if (statusData) setStatus(statusData);
       }
       if (themeRes.ok) {
-        const themeData = (await themeRes.json()) as { theme?: BrandTheme | null };
-        if (themeData.theme) {
+        const themeData = await safeReadJson<{ theme?: BrandTheme | null }>(themeRes);
+        if (themeData?.theme) {
           setBrandTheme(themeData.theme);
           setHasCustomTheme(true);
           applyBrandThemeToDocument(themeData.theme);
         } else {
           applyBrandThemeToDocument(DEFAULT_BRAND_THEME);
         }
+      } else {
+        applyBrandThemeToDocument(DEFAULT_BRAND_THEME);
       }
     } catch {
       applyBrandThemeToDocument(DEFAULT_BRAND_THEME);
@@ -151,7 +183,12 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
     });
-    const data = (await res.json()) as { token?: string; error?: string };
+    const data = await safeReadJson<{ token?: string; error?: string }>(res);
+    if (!data) {
+      throw new Error(
+        'O servidor de gestão não está ativo neste alojamento estático.'
+      );
+    }
     if (!res.ok || !data.token) {
       throw new Error(data.error || 'Não foi possível configurar a senha.');
     }
@@ -167,7 +204,12 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
     });
-    const data = (await res.json()) as { token?: string; error?: string };
+    const data = await safeReadJson<{ token?: string; error?: string }>(res);
+    if (!data) {
+      throw new Error(
+        'O servidor de gestão não está ativo neste alojamento estático.'
+      );
+    }
     if (!res.ok || !data.token) {
       throw new Error(data.error || 'Senha incorreta.');
     }
@@ -179,7 +221,26 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setPanelOpen(false);
     setLastError(null);
+    setServerReservations([]);
   }, []);
+
+  const refreshServerReservations = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/reservations', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await safeReadJson<{ reservations?: ServerReservationItem[] }>(
+        res
+      );
+      if (data?.reservations) {
+        setServerReservations(data.reservations);
+      }
+    } catch {
+      // Ignore network issues
+    }
+  }, [token]);
 
   const saveThemeWithToken = useCallback(
     async (activeToken: string, nextTheme: BrandTheme) => {
@@ -191,14 +252,14 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
         },
         body: JSON.stringify(nextTheme),
       });
-      const data = (await res.json()) as { theme?: BrandTheme; error?: string };
+      const data = await safeReadJson<{ theme?: BrandTheme; error?: string }>(res);
       if (res.status === 401) {
         setToken(null);
         setAuthModalOpen(true);
-        throw new Error(data.error || 'A sessão expirou. Entre novamente.');
+        throw new Error(data?.error || 'A sessão expirou. Entre novamente.');
       }
-      if (!res.ok || !data.theme) {
-        throw new Error(data.error || 'Erro ao guardar as cores da marca.');
+      if (!res.ok || !data?.theme) {
+        throw new Error(data?.error || 'Erro ao guardar as cores da marca.');
       }
       setBrandTheme(data.theme);
       setHasCustomTheme(true);
@@ -271,19 +332,19 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ slotId, dataUrl }),
         });
 
-        const data = (await res.json()) as {
+        const data = await safeReadJson<{
           photos?: Record<string, string>;
           error?: string;
-        };
+        }>(res);
 
         if (res.status === 401) {
           setToken(null);
           setAuthModalOpen(true);
-          throw new Error(data.error || 'A sessão expirou. Entre novamente.');
+          throw new Error(data?.error || 'A sessão expirou. Entre novamente.');
         }
 
-        if (!res.ok || !data.photos) {
-          throw new Error(data.error || 'Erro ao guardar a fotografia.');
+        if (!res.ok || !data?.photos) {
+          throw new Error(data?.error || 'Erro ao guardar a fotografia.');
         }
 
         setPhotosMap(data.photos);
@@ -352,10 +413,10 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
           }
         );
 
-        const data = (await res.json()) as {
+        const data = await safeReadJson<{
           photos?: Record<string, string>;
           error?: string;
-        };
+        }>(res);
 
         if (res.status === 401) {
           setToken(null);
@@ -363,8 +424,8 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        if (!res.ok || !data.photos) {
-          throw new Error(data.error || 'Não foi possível restaurar a foto.');
+        if (!res.ok || !data?.photos) {
+          throw new Error(data?.error || 'Não foi possível restaurar a foto.');
         }
 
         setPhotosMap(data.photos);
@@ -406,6 +467,7 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
         panelOpen,
         uploadingSlot,
         lastError,
+        serverReservations,
         setAuthModalOpen,
         setPanelOpen,
         clearError,
@@ -420,6 +482,7 @@ export function ManagerProvider({ children }: { children: ReactNode }) {
         updateBrandTheme,
         extractColorsFromCurrentLogo,
         resetBrandTheme,
+        refreshServerReservations,
       }}
     >
       {children}

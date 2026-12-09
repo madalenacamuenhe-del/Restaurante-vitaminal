@@ -31,6 +31,7 @@ export function VitaminalLogo({
         >
           <SafeImage
             src={logoUrl}
+            fallbackSrc={OFFICIAL_ASSETS.logo}
             alt="Logótipo oficial do restaurante Vitaminal"
             fallbackLabel="VL"
             className="h-full w-full rounded-full object-cover"

@@ -1,42 +1,67 @@
-import { useRef, useState } from 'react';
+import { ChangeEvent, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   CalendarCheck,
+  Loader2,
+  Maximize2,
   Pause,
   Play,
+  RotateCcw,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useManager } from '../context/ManagerContext';
+import { useReservation } from '../context/ReservationContext';
 import { OFFICIAL_ASSETS, RESTAURANT_INFO } from '../data/vitaminalData';
+import { scrollToSection } from '../utils/scroll';
 import { ManagerPhotoAction } from './ManagerPhotoAction';
 import { SafeImage } from './SafeImage';
 import { VitaminalLogo } from './VitaminalLogo';
 
 const HERO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
+function formatVideoTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function Hero() {
   const { getPhotoUrl, isManager } = useManager();
+  const { openReservationModal } = useReservation();
   const heroImageUrl = getPhotoUrl('hero', OFFICIAL_ASSETS.loungeCounter);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [videoError, setVideoError] = useState(false);
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) {
+
+    if (video.paused || video.ended) {
+      setVideoError(false);
       video.muted = isMuted;
-      void video.play().then(() => setIsPlaying(true)).catch(() => {
+      try {
+        await video.play();
+      } catch {
+        // Fallback if browser policy blocks unmuted playback on gesture
         video.muted = true;
         setIsMuted(true);
-        void video.play().then(() => setIsPlaying(true));
-      });
+        try {
+          await video.play();
+        } catch {
+          setVideoError(true);
+        }
+      }
     } else {
       video.pause();
-      setIsPlaying(false);
     }
   };
 
@@ -48,10 +73,43 @@ export function Hero() {
     setIsMuted(nextMuted);
   };
 
+  const handleSeek = (event: ChangeEvent<HTMLInputElement>) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const nextTime = Number(event.target.value);
+    if (Number.isFinite(nextTime)) {
+      video.currentTime = nextTime;
+      setCurrentTime(nextTime);
+    }
+  };
+
+  const handleFullscreen = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else if (video.requestFullscreen) {
+      void video.requestFullscreen().catch(() => {
+        // Ignore if blocked by container
+      });
+    }
+  };
+
+  const retryVideo = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setVideoError(false);
+    setIsBuffering(true);
+    video.load();
+    void video.play().catch(() => {
+      setIsBuffering(false);
+    });
+  };
+
   return (
     <section
       id="inicio"
-      className="border-b border-[#542C39]/12 pt-8 pb-12 sm:pt-12 sm:pb-16"
+      className="scroll-mt-20 border-b border-[#542C39]/12 pt-8 pb-12 sm:pt-12 sm:pb-16"
       style={{
         background:
           'linear-gradient(180deg, var(--brand-tint-primary) 0%, var(--brand-tint-accent) 42%, #FDFBF9 100%)',
@@ -104,6 +162,10 @@ export function Hero() {
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <motion.a
                 href="#menu"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('menu');
+                }}
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.98 }}
                 transition={{ duration: 0.16 }}
@@ -113,8 +175,9 @@ export function Hero() {
                 <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
               </motion.a>
 
-              <motion.a
-                href="#reservas"
+              <motion.button
+                type="button"
+                onClick={openReservationModal}
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.98 }}
                 transition={{ duration: 0.16 }}
@@ -125,7 +188,7 @@ export function Hero() {
                   aria-hidden="true"
                 />
                 <span>Reservar Mesa</span>
-              </motion.a>
+              </motion.button>
             </div>
           </motion.div>
 
@@ -136,53 +199,149 @@ export function Hero() {
             transition={{ duration: 0.65, delay: 0.1, ease: HERO_EASE }}
             className="grid grid-cols-1 gap-4 sm:grid-cols-12 lg:col-span-6"
           >
-            {/* Official Vertical Tour Video (9:16 Preserved Framing) */}
-            <div className="relative aspect-[9/16] max-h-[460px] w-full overflow-hidden rounded-2xl border border-[#542C39]/15 bg-[var(--brand-primary-dark)] shadow-lg sm:col-span-6 sm:max-h-none">
+            {/* Official Vertical Tour Video (Faststart Baseline H.264 + AAC-LC) */}
+            <div className="relative aspect-[9/16] max-h-[480px] w-full overflow-hidden rounded-2xl border border-[#542C39]/15 bg-[var(--brand-primary-dark)] shadow-lg sm:col-span-6 sm:max-h-none">
               <video
                 ref={videoRef}
-                src={OFFICIAL_ASSETS.tourVideo}
                 poster={OFFICIAL_ASSETS.videoPoster}
                 playsInline
-                preload="metadata"
-                onEnded={() => setIsPlaying(false)}
-                onClick={togglePlay}
+                preload="auto"
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur)) setDuration(dur);
+                }}
+                onTimeUpdate={(e) => {
+                  setCurrentTime(e.currentTarget.currentTime);
+                }}
+                onPlay={() => {
+                  setIsPlaying(true);
+                  setIsBuffering(false);
+                }}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setIsBuffering(false);
+                }}
+                onWaiting={() => setIsBuffering(true)}
+                onPlaying={() => {
+                  setIsBuffering(false);
+                  setIsPlaying(true);
+                }}
+                onCanPlay={() => setIsBuffering(false)}
+                onStalled={() => {
+                  setIsBuffering(true);
+                }}
+                onError={() => {
+                  setIsBuffering(false);
+                  setIsPlaying(false);
+                  setVideoError(true);
+                }}
+                onClick={() => void togglePlay()}
                 className="h-full w-full cursor-pointer object-cover"
                 aria-label="Vídeo oficial de apresentação do restaurante Vitaminal no Lubango"
-              />
+              >
+                <source src={OFFICIAL_ASSETS.tourVideo} type="video/mp4" />
+                <source src={OFFICIAL_ASSETS.tourVideoFallback} type="video/mp4" />
+              </video>
 
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/75 via-black/30 to-transparent"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/85 via-black/40 to-transparent"
               />
 
-              {/* Play/Pause & Mute Controls */}
-              <div className="absolute right-3 bottom-3 left-3 z-10 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-label={isPlaying ? 'Pausar vídeo do Vitaminal' : 'Reproduzir vídeo do Vitaminal'}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[var(--brand-primary)]/95 px-3.5 py-2 text-xs font-semibold text-white shadow-md backdrop-blur-xs transition-transform hover:scale-[1.02] hover:bg-[var(--brand-primary-dark)]"
-                >
-                  {isPlaying ? (
-                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  )}
-                  <span>{isPlaying ? 'Pausar Tour' : 'Ver Tour com Som'}</span>
-                </button>
+              {/* Center Buffering / Retry Overlay */}
+              {isBuffering && !videoError && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Loader2
+                    className="h-9 w-9 animate-spin text-white"
+                    aria-hidden="true"
+                  />
+                </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={isMuted ? 'Ativar som do vídeo' : 'Silenciar vídeo'}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/75"
-                >
-                  {isMuted ? (
-                    <VolumeX className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
+              {videoError && (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/75 p-5 text-center text-white">
+                  <p className="text-xs font-medium">
+                    O vídeo sofreu uma interrupção de ligação.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryVideo}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--brand-accent)] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Recarregar vídeo</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom Controls + Seekbar */}
+              <div className="absolute right-3 bottom-3 left-3 z-10 space-y-2">
+                {duration > 0 && (
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-white/95 tabular-nums">
+                    <span>{formatVideoTime(currentTime)}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={duration}
+                      step={0.25}
+                      value={currentTime}
+                      onChange={handleSeek}
+                      aria-label="Progresso do vídeo"
+                      className="h-1.5 flex-1 cursor-pointer accent-[var(--brand-highlight)]"
+                    />
+                    <span>{formatVideoTime(duration)}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void togglePlay()}
+                    aria-label={
+                      isPlaying
+                        ? 'Pausar vídeo do Vitaminal'
+                        : 'Reproduzir vídeo do Vitaminal'
+                    }
+                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[var(--brand-primary)]/95 px-3 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-xs transition-transform hover:scale-[1.02] hover:bg-[var(--brand-primary-dark)]"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Play
+                        className="h-3.5 w-3.5 fill-current"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{isPlaying ? 'Pausar' : 'Ver Tour'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={toggleMute}
+                      aria-label={
+                        isMuted ? 'Ativar som do vídeo' : 'Silenciar vídeo'
+                      }
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/80"
+                    >
+                      {isMuted ? (
+                        <VolumeX className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleFullscreen}
+                      aria-label="Ecrã inteiro"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/80"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -191,13 +350,18 @@ export function Hero() {
               <div className="group relative min-h-[215px] flex-1 overflow-hidden rounded-2xl border border-[#542C39]/12 bg-[var(--brand-tint-primary)] shadow-md">
                 <SafeImage
                   src={heroImageUrl}
+                  fallbackSrc={OFFICIAL_ASSETS.loungeCounter}
                   alt="Salão e balcão do restaurante Vitaminal com poltronas em tom vinho"
                   fallbackLabel="Vitaminal — Salão Principal"
                   priority
                   className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.04]"
                 />
                 <div className="absolute top-3 right-3 z-10">
-                  <ManagerPhotoAction slotId="hero" label="Fotografia Principal" compact />
+                  <ManagerPhotoAction
+                    slotId="hero"
+                    label="Fotografia Principal"
+                    compact
+                  />
                 </div>
                 <div
                   aria-hidden="true"

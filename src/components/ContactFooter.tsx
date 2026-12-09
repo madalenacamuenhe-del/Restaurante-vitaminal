@@ -1,17 +1,22 @@
 import { Clock, ExternalLink, Instagram, Lock, MapPin, Phone } from 'lucide-react';
+import { useGallery } from '../context/GalleryContext';
 import { useManager } from '../context/ManagerContext';
+import { useReservation } from '../context/ReservationContext';
 import { RESTAURANT_INFO } from '../data/vitaminalData';
+import { scrollToSection } from '../utils/scroll';
 import { Reveal, StaggerGroup, StaggerItem } from './Reveal';
 import { VitaminalLogo } from './VitaminalLogo';
 
 export function ContactFooter() {
   const { isManager, setAuthModalOpen, setPanelOpen } = useManager();
+  const { openGallerySectionAndViewer } = useGallery();
+  const { openReservationModal } = useReservation();
 
   return (
     <>
       <section
         id="contactos"
-        className="border-b border-[#542C39]/12 py-16 sm:py-24"
+        className="scroll-mt-20 border-b border-[#542C39]/12 py-16 sm:py-24"
         style={{ backgroundColor: 'var(--brand-tint-accent)' }}
       >
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -150,22 +155,61 @@ export function ContactFooter() {
             aria-label="Links do rodapé"
             className="flex flex-wrap items-center gap-6 text-xs font-semibold text-[#4E3A41]"
           >
-            <a href="#inicio" className="hover:text-[var(--brand-primary)]">
+            <a
+              href="#inicio"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('inicio');
+              }}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Início
             </a>
-            <a href="#sobre" className="hover:text-[var(--brand-primary)]">
+            <a
+              href="#sobre"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('sobre');
+              }}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Sobre
             </a>
-            <a href="#menu" className="hover:text-[var(--brand-primary)]">
+            <a
+              href="#menu"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('menu');
+              }}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Menu
             </a>
-            <a href="#galeria" className="hover:text-[var(--brand-primary)]">
+            <a
+              href="#galeria"
+              onClick={(e) => {
+                e.preventDefault();
+                openGallerySectionAndViewer(0);
+              }}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Galeria
             </a>
-            <a href="#reservas" className="hover:text-[var(--brand-primary)]">
+            <button
+              type="button"
+              onClick={openReservationModal}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Reservas
-            </a>
-            <a href="#contactos" className="hover:text-[var(--brand-primary)]">
+            </button>
+            <a
+              href="#contactos"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('contactos');
+              }}
+              className="hover:text-[var(--brand-primary)]"
+            >
               Contactos
             </a>
             <button

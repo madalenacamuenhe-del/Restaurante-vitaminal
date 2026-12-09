@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
+  CalendarCheck,
   ImagePlus,
   KeyRound,
   Lock,
@@ -47,6 +48,8 @@ export function ManagerModal() {
     brandTheme,
     hasCustomTheme,
     isCustomPhoto,
+    uploadingSlot: _uploading,
+    serverReservations,
     setAuthModalOpen,
     setPanelOpen,
     clearError,
@@ -57,12 +60,19 @@ export function ManagerModal() {
     updateBrandTheme,
     extractColorsFromCurrentLogo,
     resetBrandTheme,
+    refreshServerReservations,
   } = useManager();
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isManager && panelOpen) {
+      void refreshServerReservations();
+    }
+  }, [isManager, panelOpen, refreshServerReservations]);
 
   useEffect(() => {
     if (!authModalOpen && !panelOpen) return;
@@ -504,6 +514,58 @@ export function ManagerModal() {
                 </div>
               </div>
 
+              {/* Incoming Table Reservations */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <h3
+                    className="flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase"
+                    style={{ color: 'var(--brand-primary)' }}
+                  >
+                    <CalendarCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Reservas Recebidas ({serverReservations.length})</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => void refreshServerReservations()}
+                    className="text-xs font-semibold text-[var(--brand-accent)] hover:underline"
+                  >
+                    Atualizar
+                  </button>
+                </div>
+
+                {serverReservations.length === 0 ? (
+                  <p className="mt-2 rounded-xl border border-[#542C39]/12 bg-white p-3.5 text-xs text-[#4E3A41]">
+                    Ainda não existem reservas registadas no servidor.
+                  </p>
+                ) : (
+                  <div className="mt-2.5 space-y-2">
+                    {serverReservations.slice(0, 10).map((resItem) => (
+                      <div
+                        key={resItem.id}
+                        className="rounded-xl border border-[#542C39]/12 bg-white p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#231419]">
+                            {resItem.guestName}
+                          </span>
+                          <span className="font-bold text-[var(--brand-accent)] tabular-nums">
+                            {resItem.code}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[#4E3A41] tabular-nums">
+                          {resItem.date} · {resItem.time} · {resItem.guests} ·{' '}
+                          {resItem.area}
+                        </p>
+                        <p className="mt-0.5 text-[#6F5961] tabular-nums">
+                          Tel.: {resItem.phone}
+                          {resItem.notes ? ` · ${resItem.notes}` : ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Menu Item Photos */}
               <div>
                 <h3
@@ -526,6 +588,7 @@ export function ManagerModal() {
                             {currentUrl ? (
                               <SafeImage
                                 src={currentUrl}
+                                fallbackSrc={item.image}
                                 alt={item.name}
                                 className="h-full w-full object-cover"
                               />

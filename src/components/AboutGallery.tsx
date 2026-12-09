@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Expand, ExternalLink, X } from 'lucide-react';
+import { useCallback, useEffect } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Expand,
+  ExternalLink,
+  Images,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { GalleryFilterKey, useGallery } from '../context/GalleryContext';
 import { useManager } from '../context/ManagerContext';
 import {
   GALLERY_PHOTOS,
@@ -12,9 +20,34 @@ import { ManagerPhotoAction } from './ManagerPhotoAction';
 import { Reveal, StaggerGroup, StaggerItem } from './Reveal';
 import { SafeImage } from './SafeImage';
 
+const GALLERY_FILTERS: { key: GalleryFilterKey; label: string }[] = [
+  { key: 'todas', label: 'Todas' },
+  { key: 'espaco', label: 'Espaço & Esplanada' },
+  { key: 'equipa', label: 'Equipa & Cozinha' },
+  { key: 'sabores', label: 'Pratos & Bar' },
+];
+
+function matchesFilter(photo: GalleryPhoto, filter: GalleryFilterKey): boolean {
+  if (filter === 'todas') return true;
+  if (filter === 'espaco') {
+    return ['Interior', 'Esplanada', 'Ambiente'].includes(photo.category);
+  }
+  if (filter === 'equipa') {
+    return ['Equipa', 'Cozinha'].includes(photo.category);
+  }
+  return ['Gastronomia', 'Pastelaria', 'Bar'].includes(photo.category);
+}
+
 export function AboutGallery() {
   const { getPhotoUrl, isCustomPhoto } = useManager();
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const {
+    lightboxIndex,
+    filterKey,
+    setFilterKey,
+    openGalleryAt,
+    closeGallery,
+    setLightboxIndex,
+  } = useGallery();
 
   const aboutImageUrl = getPhotoUrl('about', OFFICIAL_ASSETS.terraceWindow);
   const aboutCustom = isCustomPhoto('about');
@@ -23,40 +56,46 @@ export function AboutGallery() {
     resolvedSrc: string;
     custom: boolean;
     slotId: string;
-  })[] = GALLERY_PHOTOS.map((photo) => {
+    originalIndex: number;
+  })[] = GALLERY_PHOTOS.map((photo, originalIndex) => {
     const slotId = `gallery:${photo.id}`;
     const custom = isCustomPhoto(slotId);
     return {
       ...photo,
       slotId,
       custom,
+      originalIndex,
       resolvedSrc: getPhotoUrl(slotId, photo.src),
       objectPosition: custom ? 'object-center' : photo.objectPosition,
     };
   });
 
+  const visibleGallery = resolvedGallery.filter((photo) =>
+    matchesFilter(photo, filterKey)
+  );
+
   const selectedPhoto =
-    selectedIndex !== null ? resolvedGallery[selectedIndex] ?? null : null;
+    lightboxIndex !== null ? resolvedGallery[lightboxIndex] ?? null : null;
 
   const goPrev = useCallback(() => {
-    setSelectedIndex((prev) =>
-      prev === null
+    setLightboxIndex(
+      lightboxIndex === null
         ? null
-        : (prev - 1 + resolvedGallery.length) % resolvedGallery.length
+        : (lightboxIndex - 1 + resolvedGallery.length) % resolvedGallery.length
     );
-  }, [resolvedGallery.length]);
+  }, [lightboxIndex, resolvedGallery.length, setLightboxIndex]);
 
   const goNext = useCallback(() => {
-    setSelectedIndex((prev) =>
-      prev === null ? null : (prev + 1) % resolvedGallery.length
+    setLightboxIndex(
+      lightboxIndex === null ? null : (lightboxIndex + 1) % resolvedGallery.length
     );
-  }, [resolvedGallery.length]);
+  }, [lightboxIndex, resolvedGallery.length, setLightboxIndex]);
 
   useEffect(() => {
-    if (selectedIndex === null) return;
+    if (lightboxIndex === null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setSelectedIndex(null);
+        closeGallery();
       } else if (event.key === 'ArrowLeft') {
         goPrev();
       } else if (event.key === 'ArrowRight') {
@@ -65,12 +104,12 @@ export function AboutGallery() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIndex, goPrev, goNext]);
+  }, [lightboxIndex, closeGallery, goPrev, goNext]);
 
   return (
     <section
       id="sobre"
-      className="border-b border-[#542C39]/12 py-16 sm:py-24"
+      className="scroll-mt-20 border-b border-[#542C39]/12 py-16 sm:py-24"
       style={{ backgroundColor: 'var(--brand-tint-primary)' }}
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -81,6 +120,7 @@ export function AboutGallery() {
               <div className="group relative min-h-[280px] flex-1 overflow-hidden rounded-2xl border border-[#542C39]/12 bg-white shadow-sm">
                 <SafeImage
                   src={aboutImageUrl}
+                  fallbackSrc={OFFICIAL_ASSETS.terraceWindow}
                   alt="Esplanada exterior do restaurante Vitaminal voltada para o centro pedonal do Lubango"
                   fallbackLabel="Esplanada Vitaminal"
                   className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] ${aboutCustom ? 'object-center' : 'object-center'}`}
@@ -177,38 +217,69 @@ export function AboutGallery() {
         </div>
 
         {/* Photo Gallery */}
-        <div id="galeria" className="mt-16 scroll-mt-24 border-t border-[#542C39]/12 pt-12">
-          <Reveal className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div
+          id="galeria"
+          className="mt-16 scroll-mt-24 border-t border-[#542C39]/12 pt-12"
+        >
+          <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h3 className="font-display text-2xl font-bold tracking-tight text-[var(--brand-primary-dark)]">
                 Galeria Real do Espaço, Equipa &amp; Pratos
               </h3>
               <p className="mt-1 text-sm text-[#433037]">
                 Fotografias reais do Vitaminal no Lubango. Clique em qualquer
-                imagem para ampliar.
+                imagem para abrir e navegar pelo visualizador.
               </p>
             </div>
-            <span className="text-xs font-semibold text-[var(--brand-primary)]">
-              {resolvedGallery.length} momentos reais · Lubango
-            </span>
+
+            <button
+              type="button"
+              onClick={() => openGalleryAt(0)}
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[var(--brand-primary-dark)] whitespace-nowrap shrink-0"
+            >
+              <Images className="h-4 w-4" aria-hidden="true" />
+              <span>Abrir Visualizador ({resolvedGallery.length} fotos)</span>
+            </button>
           </Reveal>
+
+          {/* Gallery Category Filters */}
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            {GALLERY_FILTERS.map((f) => {
+              const active = filterKey === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFilterKey(f.key)}
+                  className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--brand-primary)] text-white shadow-xs'
+                      : 'bg-white text-[#433037] border border-[#542C39]/15 hover:bg-[var(--brand-tint-accent)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
 
           <StaggerGroup
             staggerDelay={0.05}
             className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
           >
-            {resolvedGallery.map((photo, index) => (
+            {visibleGallery.map((photo) => (
               <StaggerItem key={photo.id}>
                 <div className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-[#542C39]/12 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-md">
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-black/5">
                     <button
                       type="button"
-                      onClick={() => setSelectedIndex(index)}
+                      onClick={() => openGalleryAt(photo.originalIndex)}
                       aria-label={`Ampliar ${photo.caption}`}
                       className="h-full w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
                     >
                       <SafeImage
                         src={photo.resolvedSrc}
+                        fallbackSrc={photo.src}
                         alt={photo.alt}
                         fallbackLabel={photo.category}
                         className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.05] ${photo.objectPosition || 'object-center'}`}
@@ -241,9 +312,9 @@ export function AboutGallery() {
         </div>
       </div>
 
-      {/* Animated Lightbox Modal */}
+      {/* Animated Lightbox Modal with Thumbnails */}
       <AnimatePresence>
-        {selectedPhoto && (
+        {selectedPhoto && lightboxIndex !== null && (
           <motion.div
             role="dialog"
             aria-modal="true"
@@ -252,22 +323,22 @@ export function AboutGallery() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-xs"
-            onClick={() => setSelectedIndex(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-xs sm:p-5"
+            onClick={closeGallery}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 12 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-3xl overflow-hidden rounded-2xl bg-[#FDFBF9] shadow-2xl"
+              className="relative w-full max-w-4xl overflow-hidden rounded-2xl bg-[#FDFBF9] shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
-                onClick={() => setSelectedIndex(null)}
+                onClick={closeGallery}
                 aria-label="Fechar fotografia"
-                className="absolute top-3 right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--brand-primary-dark)]/90 text-white transition-colors hover:bg-[var(--brand-primary-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="absolute top-3 right-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--brand-primary-dark)]/90 text-white transition-colors hover:bg-[var(--brand-primary-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -275,16 +346,17 @@ export function AboutGallery() {
               <div className="relative aspect-[16/10] w-full bg-[var(--brand-primary-dark)]">
                 <SafeImage
                   src={selectedPhoto.resolvedSrc}
+                  fallbackSrc={selectedPhoto.src}
                   alt={selectedPhoto.alt}
                   fallbackLabel={selectedPhoto.caption}
-                  className={`h-full w-full object-cover ${selectedPhoto.objectPosition || 'object-center'}`}
+                  className={`h-full w-full object-contain ${selectedPhoto.objectPosition || 'object-center'}`}
                 />
 
                 <button
                   type="button"
                   onClick={goPrev}
                   aria-label="Fotografia anterior"
-                  className="absolute top-1/2 left-3 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white"
+                  className="absolute top-1/2 left-3 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white"
                 >
                   <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                 </button>
@@ -292,28 +364,58 @@ export function AboutGallery() {
                   type="button"
                   onClick={goNext}
                   aria-label="Próxima fotografia"
-                  className="absolute top-1/2 right-3 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white"
+                  className="absolute top-1/2 right-3 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white"
                 >
                   <ChevronRight className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <div>
-                  <p className="text-xs font-bold text-[var(--brand-accent)]">
-                    {selectedPhoto.category}
-                  </p>
-                  <p className="mt-0.5 text-sm font-medium text-[#231419]">
-                    {selectedPhoto.caption}
-                  </p>
+              <div className="border-b border-[#542C39]/10 px-5 py-3.5">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[var(--brand-accent)]">
+                      {selectedPhoto.category} · {lightboxIndex + 1} /{' '}
+                      {resolvedGallery.length}
+                    </p>
+                    <p className="mt-0.5 truncate text-sm font-medium text-[#231419]">
+                      {selectedPhoto.caption}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeGallery}
+                    className="rounded-lg border border-[#542C39]/20 px-3.5 py-2 text-xs font-semibold text-[var(--brand-primary-dark)] hover:bg-[var(--brand-tint-primary)] whitespace-nowrap shrink-0"
+                  >
+                    Fechar
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIndex(null)}
-                  className="rounded-lg border border-[#542C39]/20 px-3.5 py-2 text-xs font-semibold text-[var(--brand-primary-dark)] hover:bg-[var(--brand-tint-primary)] whitespace-nowrap shrink-0"
-                >
-                  Fechar
-                </button>
+              </div>
+
+              {/* Clickable Thumbnail Strip */}
+              <div className="flex items-center gap-2 overflow-x-auto bg-white px-5 py-3">
+                {resolvedGallery.map((thumb, idx) => {
+                  const isCurrent = idx === lightboxIndex;
+                  return (
+                    <button
+                      key={thumb.id}
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      aria-label={`Ver ${thumb.category}: ${thumb.caption}`}
+                      className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition-all ${
+                        isCurrent
+                          ? 'border-[var(--brand-accent)] scale-105 shadow-xs'
+                          : 'border-transparent opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      <SafeImage
+                        src={thumb.resolvedSrc}
+                        fallbackSrc={thumb.src}
+                        alt={thumb.alt}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  );
+                })}
               </div>
             </motion.div>
           </motion.div>
